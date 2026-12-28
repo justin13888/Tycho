@@ -3,8 +3,9 @@
 use crate::config::Github;
 use crate::date::{DAY_SECS, Day, RUN_HOUR_SECS, now, parse_time};
 use crate::github::{Client, Error, Limits};
+use crate::series::{Summary, summary};
 use crate::store::{Metrics, Popular, Release, Store, Traffic};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io;
 use std::sync::mpsc::{Receiver, RecvTimeoutError};
 use std::sync::{Arc, Mutex};
@@ -21,6 +22,8 @@ pub struct Status {
     /// Tracked entries that failed in the most recent collection.
     pub failing: usize,
     pub tracked: BTreeSet<u64>,
+    /// Every repository with data, kept here so pages need not read all files.
+    pub repos: BTreeMap<u64, Summary>,
 }
 
 pub type SharedStatus = Arc<Mutex<Status>>;
@@ -97,7 +100,14 @@ impl Collector {
         };
         let mut failures = 0;
         let ids = self.targets(&client, run, &mut failures)?;
-        self.status.lock().unwrap().tracked.clone_from(&ids);
+        {
+            // If a lookup failed, keep what is already known to be tracked.
+            let mut status = self.status.lock().unwrap();
+            if failures == 0 {
+                status.tracked.clear();
+            }
+            status.tracked.extend(&ids);
+        }
         let pending: Vec<u64> = ids.difference(&self.done).copied().collect();
         for id in &pending {
             let failed = self.collect_repo(&client, run, *id)?;
@@ -106,7 +116,10 @@ impl Collector {
             } else {
                 self.done.insert(*id);
             }
-            self.status.lock().unwrap().limits = client.limits();
+            let summary = summary(&self.store, *id);
+            let mut status = self.status.lock().unwrap();
+            status.limits = client.limits();
+            status.repos.insert(*id, summary);
         }
         if !pending.is_empty() || failures > 0 {
             let detail = format!(
@@ -358,7 +371,11 @@ pub fn initial_status(store: &Store) -> Status {
     let runs = store.recent_runs().unwrap_or_default();
     let finished: Vec<_> = runs.iter().filter(|l| l.kind == "run").collect();
     let clean = |l: &&&crate::store::RunLine| l.detail.contains(" failed=0 ");
+    let ids = store.repo_ids().unwrap_or_default();
+    let tracked = store.tracked().unwrap_or_default();
     Status {
+        repos: ids.into_iter().map(|id| (id, summary(store, id))).collect(),
+        tracked: tracked.into_values().flatten().collect(),
         last_success: finished.iter().rev().find(clean).map(|l| l.time),
         last_finished: finished.last().map(|l| l.time),
         ..Status::default()

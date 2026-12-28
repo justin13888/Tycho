@@ -1,6 +1,7 @@
 //! Settings from environment variables.
 
 use crate::github::Client;
+use crate::oidc::{Key, Oidc, Settings};
 use std::path::PathBuf;
 use std::time::Duration;
 
@@ -48,4 +49,31 @@ impl Github {
 
 pub fn data_dir() -> PathBuf {
     var("TYCHO_DATA").unwrap_or_else(|| "/data".into()).into()
+}
+
+/// Sign-in settings. `None` means that `TYCHO_AUTH=none` was set on purpose.
+pub fn oidc_from_env() -> Result<Option<Oidc>, String> {
+    match var("TYCHO_AUTH").as_deref() {
+        Some("none") => return Ok(None),
+        None | Some("oidc") => {}
+        Some(other) => return Err(format!("TYCHO_AUTH must be oidc or none, not {other:?}")),
+    }
+    let need = |name: &str| var(name).ok_or(format!("{name} is not set"));
+    let key_file = need("TYCHO_OIDC_KEY_FILE")?;
+    let pem =
+        std::fs::read_to_string(&key_file).map_err(|e| format!("cannot read {key_file}: {e}"))?;
+    let subjects = need("TYCHO_OIDC_SUBJECTS")?;
+    Oidc::new(Settings {
+        issuer: need("TYCHO_OIDC_ISSUER")?,
+        client_id: need("TYCHO_OIDC_CLIENT_ID")?,
+        key: Key::from_pem(&pem)?,
+        public_url: need("TYCHO_PUBLIC_URL")?.trim_end_matches('/').to_string(),
+        subjects: subjects
+            .split(',')
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
+            .collect(),
+        ca_file: var("TYCHO_CA_FILE").map(Into::into),
+    })
+    .map(Some)
 }

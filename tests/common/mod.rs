@@ -3,6 +3,7 @@
 use std::path::{Path, PathBuf};
 
 pub mod github;
+pub mod idp;
 use std::sync::atomic::{AtomicU32, Ordering};
 use tycho::date::Day;
 use tycho::store::Counts;
