@@ -6,7 +6,7 @@ rust-version = "1.100"
 license = "MIT"
 description = "Records GitHub star history, including unstars, for years on very little"
 repository = "https://github.com/justin13888/Tycho"
-publish = false
+publish = ["nowhere"] # not crates.io; release-plz never tags a crate with `false`
 
 [lib]
 name = "tycho"

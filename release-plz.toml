@@ -1,5 +1,8 @@
 # Every push to master opens or refreshes one release pull request with the next
 # version and changelog. Merging it pushes the `v*` tag, which starts release.yml.
+#
+# It finds the last release by tags like v1.2.3 only, not v1.2.3-rc.1. So after a
+# pre-release, set the next version in Cargo.toml by hand, up to the final one.
 
 [workspace]
 # Nothing goes to crates.io: the newest `v*` tag is the latest release.
