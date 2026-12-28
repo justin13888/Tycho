@@ -269,13 +269,16 @@ fn traffic_needs_permission_and_keeps_finished_days_only() {
     assert_eq!(s.run("2026-12-23"), 1);
     assert!(s.failures()[0].contains("Administration: read"));
     assert_eq!(s.store.stars(7).unwrap().len(), 1);
+    s.collector.github.traffic = false;
+    assert_eq!(s.run("2026-12-23"), 0, "no complaints once turned off");
+    s.collector.github.traffic = true;
     s.github.heal();
-    assert_eq!(s.run("2026-12-23"), 0);
+    assert_eq!(s.run("2026-12-24"), 0);
     let traffic = s.store.traffic(7).unwrap();
     assert_eq!(traffic.len(), 26);
     assert!(traffic.iter().all(|t| t.day < Day::of(tycho::date::now())));
     assert_eq!(s.store.popular(7).unwrap().len(), 2);
-    assert_eq!(s.run("2026-12-24"), 0);
+    assert_eq!(s.run("2026-12-25"), 0);
     assert_eq!(s.store.popular(7).unwrap().len(), 2, "weekly, not daily");
 }
 

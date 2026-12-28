@@ -244,6 +244,7 @@ impl FakeGithub {
             token: Some("test".into()),
             token_file: None,
             unit: Duration::ZERO,
+            traffic: true,
         }
     }
 

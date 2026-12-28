@@ -13,6 +13,8 @@ pub struct Github {
     pub token: Option<String>,
     pub token_file: Option<PathBuf>,
     pub unit: Duration,
+    /// Off for tokens without "Administration: read".
+    pub traffic: bool,
 }
 
 pub fn var(name: &str) -> Option<String> {
@@ -26,6 +28,7 @@ impl Github {
             token: var("TYCHO_GITHUB_TOKEN"),
             token_file: var("TYCHO_GITHUB_TOKEN_FILE").map(Into::into),
             unit: Duration::from_secs(1),
+            traffic: var("TYCHO_TRAFFIC").as_deref() != Some("off"),
         }
     }
 

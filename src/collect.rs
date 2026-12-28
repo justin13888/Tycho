@@ -248,7 +248,8 @@ impl Collector {
                 None
             }
         };
-        if repo.permissions.as_ref().is_some_and(|p| p.admin)
+        if self.github.traffic
+            && repo.permissions.as_ref().is_some_and(|p| p.admin)
             && let Err(e) = self.collect_traffic(c, run, id)?
         {
             let hint = match e.status {
