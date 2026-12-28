@@ -1,0 +1,32 @@
+[tools]
+rust = { version = "1.101.0", components = "rustfmt,clippy" }
+hk = "2.19.0"
+pkl = "0.33.2"
+kustomize = "5.8.3"
+kubeconform = "0.8.0"
+actionlint = "1.7.12"
+
+[tasks.setup]
+description = "Install the git hooks (run once after cloning)"
+run = "hk install --mise"
+
+[tasks.check]
+description = "Formatting, lints and workflow checks"
+run = ["cargo fmt --check", "cargo clippy --locked --all-targets -- -D warnings", "actionlint"]
+
+[tasks.test]
+description = "Run every test"
+run = "cargo test --locked"
+
+[tasks.run]
+description = "Run locally without login on http://127.0.0.1:8080, data in ./data"
+env = { TYCHO_AUTH = "none", TYCHO_DATA = "data", TYCHO_LISTEN = "127.0.0.1:8080" }
+run = "cargo run --locked --release -- serve"
+
+[tasks.image]
+description = "Build the container image"
+run = "podman build -t tycho:dev -f Containerfile ."
+
+[tasks.manifests]
+description = "Render and validate the Kubernetes manifests"
+run = "scripts/check-manifests.sh"

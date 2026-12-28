@@ -1,0 +1,38 @@
+amends "package://github.com/jdx/hk/releases/download/v2.19.0/hk@2.19.0#/Config.pkl"
+
+hooks {
+  ["pre-commit"] {
+    fix = true
+    stash = "git"
+    steps {
+      ["rustfmt"] {
+        glob = "**/*.rs"
+        check = "cargo fmt --check"
+        fix = "cargo fmt"
+      }
+      ["clippy"] {
+        glob = List("**/*.rs", "Cargo.toml", "Cargo.lock")
+        depends = "rustfmt"
+        check = "cargo clippy --locked --all-targets -- -D warnings"
+      }
+      ["actionlint"] {
+        glob = ".github/workflows/*.yml"
+        check = "actionlint {{files}}"
+      }
+    }
+  }
+  ["commit-msg"] {
+    steps {
+      ["conventional-commit"] {
+        check = "hk util check-conventional-commit {{commit_msg_file}}"
+      }
+    }
+  }
+  ["pre-push"] {
+    steps {
+      ["test"] {
+        check = "cargo test --locked"
+      }
+    }
+  }
+}
