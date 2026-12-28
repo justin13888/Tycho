@@ -2,20 +2,18 @@ name: placeholder
 on:
   push:
     branches: [package-placeholder]
-permissions:
-  contents: read
-  packages: write
+permissions: {}
 jobs:
-  push:
+  app:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+      - id: app
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
         with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ github.token }}
-      - run: |
-          printf 'FROM scratch\nCOPY LICENSE /LICENSE\n' | docker build -f - -t ghcr.io/justin13888/tycho:placeholder \
-            --label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" .
-          docker push ghcr.io/justin13888/tycho:placeholder
+          client-id: ${{ vars.RELEASE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+      - env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+        run: gh api installation/repositories --jq '.repositories[].full_name'
