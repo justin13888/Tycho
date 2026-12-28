@@ -9,9 +9,7 @@ use base64::Engine;
 use base64::engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD};
 use ring::digest::{SHA256, digest};
 use ring::rand::{SecureRandom, SystemRandom};
-use ring::signature::{
-    self, ECDSA_P256_SHA256_FIXED_SIGNING as ES256_SIGNING, EcdsaKeyPair, KeyPair,
-};
+use ring::signature::{self, Ed25519KeyPair, KeyPair};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::collections::HashMap;
@@ -34,7 +32,7 @@ pub type Error = String;
 type Result<T> = std::result::Result<T, Error>;
 
 pub struct Key {
-    pair: EcdsaKeyPair,
+    pair: Ed25519KeyPair,
     jwk: Value,
     thumbprint: String,
 }
@@ -63,7 +61,7 @@ pub fn random() -> String {
 
 impl Key {
     pub fn generate() -> (String, Key) {
-        let der = EcdsaKeyPair::generate_pkcs8(&ES256_SIGNING, &SystemRandom::new())
+        let der = Ed25519KeyPair::generate_pkcs8(&SystemRandom::new())
             .expect("the system provides random numbers");
         let base64 = STANDARD.encode(der.as_ref());
         let lines: Vec<&str> = base64
@@ -80,13 +78,13 @@ impl Key {
     }
 
     fn from_der(der: &[u8]) -> Result<Key> {
-        let pair = EcdsaKeyPair::from_pkcs8(&ES256_SIGNING, der, &SystemRandom::new())
-            .map_err(|e| format!("not a P-256 private key in PKCS#8 form: {e}"))?;
-        let point = pair.public_key().as_ref();
-        let (x, y) = (b64(&point[1..33]), b64(&point[33..65]));
+        // "Maybe unchecked": keys from OpenSSL and Go do not include the public half.
+        let pair = Ed25519KeyPair::from_pkcs8_maybe_unchecked(der)
+            .map_err(|e| format!("not an Ed25519 private key in PKCS#8 form: {e}"))?;
+        let x = b64(pair.public_key());
         // RFC 7638: exactly these members, in this order.
-        let canonical = format!(r#"{{"crv":"P-256","kty":"EC","x":"{x}","y":"{y}"}}"#);
-        let jwk = json!({"kty": "EC", "crv": "P-256", "x": x, "y": y});
+        let canonical = format!(r#"{{"crv":"Ed25519","kty":"OKP","x":"{x}"}}"#);
+        let jwk = json!({"kty": "OKP", "crv": "Ed25519", "x": x});
         Ok(Key {
             pair,
             jwk,
@@ -112,17 +110,14 @@ impl Key {
     pub fn jwks(&self) -> Value {
         let mut jwk = self.jwk.clone();
         jwk["use"] = "sig".into();
-        jwk["alg"] = "ES256".into();
+        jwk["alg"] = "EdDSA".into();
         jwk["kid"] = self.thumbprint.clone().into();
         json!({"keys": [jwk]})
     }
 
     fn sign(&self, header: &Value, claims: &Value) -> String {
         let text = format!("{}.{}", b64(header.to_string()), b64(claims.to_string()));
-        let signature = self
-            .pair
-            .sign(&SystemRandom::new(), text.as_bytes())
-            .expect("the system provides random numbers");
+        let signature = self.pair.sign(text.as_bytes());
         format!("{text}.{}", b64(signature))
     }
 }
@@ -325,7 +320,7 @@ impl Oidc {
     fn client_assertion(&self) -> String {
         let id = &self.settings.client_id;
         self.settings.key.sign(
-            &json!({"alg": "ES256", "typ": "JWT", "kid": self.settings.key.thumbprint}),
+            &json!({"alg": "EdDSA", "typ": "JWT", "kid": self.settings.key.thumbprint}),
             &json!({
                 "iss": id, "sub": id, "aud": self.settings.issuer,
                 "jti": random(), "iat": now(), "exp": now() + 60,
@@ -339,7 +334,7 @@ impl Oidc {
             claims["nonce"] = nonce.clone().into();
         }
         self.dpop.sign(
-            &json!({"typ": "dpop+jwt", "alg": "ES256", "jwk": self.dpop.jwk}),
+            &json!({"typ": "dpop+jwt", "alg": "EdDSA", "jwk": self.dpop.jwk}),
             &claims,
         )
     }
@@ -638,7 +633,7 @@ mod tests {
         let signature = unb64(signature).unwrap();
         assert!(check_signature(
             jwk,
-            "ES256",
+            "EdDSA",
             message.as_bytes(),
             &signature
         ));
@@ -648,7 +643,16 @@ mod tests {
             message.as_bytes(),
             &signature
         ));
-        assert!(!check_signature(jwk, "ES256", b"other", &signature));
+        assert!(!check_signature(jwk, "EdDSA", b"other", &signature));
+    }
+
+    /// From `openssl genpkey -algorithm ed25519`, which leaves the public half out.
+    #[test]
+    fn reads_a_key_without_its_public_half() {
+        let der = [&unb64("MC4CAQAwBQYDK2VwBCIEIA").unwrap()[..16], &[7; 32]].concat();
+        let key = Key::from_der(&der).unwrap();
+        let expected = Ed25519KeyPair::from_seed_unchecked(&[7; 32]).unwrap();
+        assert_eq!(key.jwk["x"], b64(expected.public_key()));
     }
 
     /// Made with OpenSSL, since `ring` alone would only agree with itself.

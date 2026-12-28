@@ -46,10 +46,10 @@ supports the FAPI 2.0 Security Profile with `private_key_jwt` and DPoP.
 
    | Setting | Value |
    |---|---|
-   | Client authentication | `private_key_jwt`, ES256, with the printed JWKS |
+   | Client authentication | `private_key_jwt`, EdDSA (Ed25519), with the printed JWKS |
    | Redirect URI | `https://<your host>/auth/callback` |
    | Grant and scope | authorization code, `openid` |
-   | Sender-constrained tokens | DPoP |
+   | Sender-constrained tokens | DPoP, EdDSA |
 
 4. **Store both secrets**, then delete the two files:
 

@@ -64,15 +64,18 @@ fn part(token: &str, n: usize) -> Value {
     serde_json::from_slice(&B64.decode(token.split('.').nth(n).unwrap()).unwrap()).unwrap()
 }
 
-/// Verifies an ES256 JWT against a JWK.
+/// Verifies an EdDSA JWT against a JWK.
 fn check(token: &str, jwk: &Value) {
     let (message, sig) = token.rsplit_once('.').unwrap();
-    let get = |n: &str| B64.decode(jwk[n].as_str().unwrap()).unwrap();
-    let point = [vec![4], get("x"), get("y")].concat();
-    UnparsedPublicKey::new(&signature::ECDSA_P256_SHA256_FIXED, point)
+    assert_eq!(
+        (&jwk["kty"], &jwk["crv"]),
+        (&"OKP".into(), &"Ed25519".into())
+    );
+    let x = B64.decode(jwk["x"].as_str().unwrap()).unwrap();
+    UnparsedPublicKey::new(&signature::ED25519, x)
         .verify(message.as_bytes(), &B64.decode(sig).unwrap())
         .expect("signature");
-    assert_eq!(part(token, 0)["alg"], "ES256");
+    assert_eq!(part(token, 0)["alg"], "EdDSA");
 }
 
 pub fn decode(form: &str) -> HashMap<String, String> {
@@ -133,10 +136,8 @@ impl Server {
             self.jtis.insert(claims["jti"].as_str().unwrap().into()),
             "jti reused"
         );
-        let (x, y) = (header["jwk"]["x"].as_str()?, header["jwk"]["y"].as_str()?);
-        let print = hash(&format!(
-            r#"{{"crv":"P-256","kty":"EC","x":"{x}","y":"{y}"}}"#
-        ));
+        let x = header["jwk"]["x"].as_str()?;
+        let print = hash(&format!(r#"{{"crv":"Ed25519","kty":"OKP","x":"{x}"}}"#));
         (claims["nonce"] == NONCE).then_some(print)
     }
 
