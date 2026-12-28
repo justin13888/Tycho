@@ -1,0 +1,56 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: tycho
+spec:
+  replicas: 1 # only one process may write the data
+  strategy: { type: Recreate }
+  template:
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        fsGroup: 65532
+        fsGroupChangePolicy: OnRootMismatch
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: tycho
+          image: ghcr.io/justin13888/tycho
+          envFrom:
+            - configMapRef: { name: tycho }
+          env:
+            - { name: TYCHO_GITHUB_TOKEN_FILE, value: /secrets/github-token }
+            - { name: TYCHO_OIDC_KEY_FILE, value: /secrets/oidc-key.pem }
+          ports:
+            - { name: http, containerPort: 8080 }
+            - { name: metrics, containerPort: 9090 }
+          startupProbe:
+            httpGet: { path: /healthz, port: metrics }
+            periodSeconds: 2
+            failureThreshold: 60
+          livenessProbe:
+            httpGet: { path: /healthz, port: metrics }
+            periodSeconds: 60
+            timeoutSeconds: 5
+          readinessProbe:
+            httpGet: { path: /healthz, port: metrics }
+            periodSeconds: 30
+            timeoutSeconds: 5
+          resources:
+            requests: { cpu: 10m, memory: 16Mi }
+            limits: { memory: 32Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }
+          volumeMounts:
+            - { name: data, mountPath: /data }
+            - { name: secrets, mountPath: /secrets, readOnly: true }
+      volumes:
+        - name: data
+          persistentVolumeClaim: { claimName: tycho }
+        - name: secrets
+          secret: { secretName: tycho, defaultMode: 0440 }

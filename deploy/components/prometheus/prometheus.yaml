@@ -1,0 +1,30 @@
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: tycho
+spec:
+  selector:
+    matchLabels: { app.kubernetes.io/name: tycho }
+  endpoints:
+    - { port: metrics, interval: 5m }
+---
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: tycho
+spec:
+  groups:
+    - name: tycho
+      rules:
+        - alert: TychoNotCollecting
+          expr: time() - tycho_last_success_timestamp_seconds > 30 * 3600 or absent(tycho_last_success_timestamp_seconds)
+          for: 1h
+          labels: { severity: warning }
+          annotations:
+            summary: Tycho has had no complete collection for more than 30 hours
+            description: The status page and runs.tsv name the cause. Removed stars of missed days can only be recorded as a total.
+        - alert: TychoTokenExpiring
+          expr: tycho_github_token_expiry_timestamp_seconds - time() < 14 * 86400
+          labels: { severity: warning }
+          annotations:
+            summary: The GitHub token of Tycho expires in less than 14 days

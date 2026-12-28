@@ -1,0 +1,4 @@
+# One snapshot of the volume. Schedule it with whatever your cluster uses.
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+resources: [volumesnapshot.yaml]

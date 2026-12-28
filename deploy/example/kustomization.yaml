@@ -1,0 +1,26 @@
+# Copy this file, change the values, and apply it with `kubectl apply -k`.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: tycho
+resources:
+  - ../base # or: https://github.com/justin13888/Tycho//deploy/base?ref=v0.1.0
+components:
+  - ../components/httproute
+  # - ../components/prometheus
+  # - ../components/volumesnapshot
+images:
+  - name: ghcr.io/justin13888/tycho
+    newTag: "0.1.0"
+configMapGenerator:
+  - name: tycho
+    literals:
+      - TYCHO_PUBLIC_URL=https://tycho.example.com
+      - TYCHO_OIDC_ISSUER=https://sso.example.com
+      - TYCHO_OIDC_CLIENT_ID=tycho
+      - TYCHO_OIDC_SUBJECTS=your-subject-id
+patches:
+  - target: { kind: HTTPRoute, name: tycho }
+    patch: |
+      - { op: replace, path: /spec/parentRefs/0/name, value: my-gateway }
+      - { op: replace, path: /spec/parentRefs/0/namespace, value: my-gateway-namespace }
+      - { op: replace, path: /spec/hostnames/0, value: tycho.example.com }
