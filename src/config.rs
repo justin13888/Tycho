@@ -1,8 +1,9 @@
 //! Settings from environment variables.
 
-use crate::github::Client;
+use crate::github::{Client, Clients};
 use crate::oidc::{Key, Oidc, Settings};
-use std::path::PathBuf;
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 /// How to reach GitHub. The token file is read again for every collection, so
@@ -12,6 +13,9 @@ pub struct Github {
     pub base: String,
     pub token: Option<String>,
     pub token_file: Option<PathBuf>,
+    /// Token files for the repositories of single owners, by lowercase name.
+    /// A fine-grained token covers one user or organisation only.
+    pub owner_token_files: BTreeMap<String, PathBuf>,
     pub unit: Duration,
     /// Off for tokens without "Administration: read".
     pub traffic: bool,
@@ -21,32 +25,65 @@ pub fn var(name: &str) -> Option<String> {
     std::env::var(name).ok().filter(|v| !v.is_empty())
 }
 
+fn read_token(path: &Path) -> Result<String, String> {
+    let token = std::fs::read_to_string(path)
+        .map_err(|e| format!("cannot read {}: {e}", path.display()))?;
+    match token.trim() {
+        "" => Err(format!("{} is empty", path.display())),
+        token => Ok(token.to_string()),
+    }
+}
+
+/// Reads `owner=/path,other=/path`.
+fn owner_files(list: &str) -> Result<BTreeMap<String, PathBuf>, String> {
+    let entries = list.split(',').map(str::trim).filter(|e| !e.is_empty());
+    entries
+        .map(|entry| match entry.split_once('=') {
+            Some((owner, path)) if !owner.trim().is_empty() && !path.trim().is_empty() => {
+                Ok((owner.trim().to_lowercase(), path.trim().into()))
+            }
+            _ => Err(format!(
+                "TYCHO_GITHUB_OWNER_TOKEN_FILES: {entry:?} is not owner=/path"
+            )),
+        })
+        .collect()
+}
+
 impl Github {
-    pub fn from_env() -> Github {
-        Github {
+    pub fn from_env() -> Result<Github, String> {
+        Ok(Github {
             base: var("TYCHO_GITHUB_API").unwrap_or_else(|| "https://api.github.com".into()),
             token: var("TYCHO_GITHUB_TOKEN"),
             token_file: var("TYCHO_GITHUB_TOKEN_FILE").map(Into::into),
+            owner_token_files: owner_files(
+                &var("TYCHO_GITHUB_OWNER_TOKEN_FILES").unwrap_or_default(),
+            )?,
             unit: Duration::from_secs(1),
             traffic: var("TYCHO_TRAFFIC").as_deref() != Some("off"),
-        }
+        })
     }
 
-    pub fn client(&self) -> Result<Client, String> {
+    /// The clients for one collection, and what is wrong with owners' tokens.
+    /// Those owners fall back to the main token, which still sees public data.
+    pub fn clients(&self) -> Result<(Clients, Vec<String>), String> {
         let token = match &self.token_file {
-            Some(path) => Some(
-                std::fs::read_to_string(path)
-                    .map_err(|e| format!("cannot read {}: {e}", path.display()))?
-                    .trim()
-                    .to_string(),
-            ),
-            None => self.token.clone(),
+            Some(path) => read_token(path)?,
+            // GraphQL does not answer without a token.
+            None => self
+                .token
+                .clone()
+                .ok_or("no GitHub token: set TYCHO_GITHUB_TOKEN_FILE or TYCHO_GITHUB_TOKEN")?,
         };
-        // GraphQL does not answer without a token.
-        let token = token
-            .filter(|t| !t.is_empty())
-            .ok_or("no GitHub token: set TYCHO_GITHUB_TOKEN_FILE or TYCHO_GITHUB_TOKEN")?;
-        Ok(Client::new(&self.base, Some(token), self.unit))
+        let client = |token| Client::new(&self.base, Some(token), self.unit);
+        let mut clients = Clients::new(client(token));
+        let mut problems = Vec::new();
+        for (owner, path) in &self.owner_token_files {
+            match read_token(path) {
+                Ok(token) => clients.add(owner, client(token)),
+                Err(e) => problems.push(format!("{owner}: {e}")),
+            }
+        }
+        Ok((clients, problems))
     }
 }
 
@@ -79,4 +116,20 @@ pub fn oidc_from_env() -> Result<Option<Oidc>, String> {
         ca_file: var("TYCHO_CA_FILE").map(Into::into),
     })
     .map(Some)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn owner_token_files_are_parsed_strictly() {
+        let files = owner_files(" Org=/s/org , me=/s/me,").unwrap();
+        let expected = [("me", "/s/me"), ("org", "/s/org")];
+        assert_eq!(files, expected.map(|(o, p)| (o.into(), p.into())).into());
+        assert!(owner_files("").unwrap().is_empty());
+        for bad in ["org", "=/s/org", "org="] {
+            assert!(owner_files(bad).is_err(), "{bad}");
+        }
+    }
 }

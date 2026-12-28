@@ -2,7 +2,7 @@
 
 use crate::config::Github;
 use crate::date::{DAY_SECS, Day, RUN_HOUR_SECS, now, parse_time};
-use crate::github::{Client, Error, Limits};
+use crate::github::{Client, Clients, Error, Limits};
 use crate::series::{Summary, summary};
 use crate::store::{Metrics, Popular, Release, Store, Traffic};
 use std::collections::{BTreeMap, BTreeSet};
@@ -91,26 +91,30 @@ impl Collector {
     }
 
     fn collect_inner(&mut self, run: Day, started: i64) -> io::Result<usize> {
-        let client = match self.github.client() {
-            Ok(client) => client,
+        let (clients, problems) = match self.github.clients() {
+            Ok(clients) => clients,
             Err(e) => {
                 self.fail(run, None, "token", &e.to_string())?;
                 return Ok(1);
             }
         };
-        let mut failures = 0;
-        let ids = self.targets(&client, run, &mut failures)?;
+        let mut failures = problems.len();
+        for problem in &problems {
+            self.fail(run, None, "token", problem)?;
+        }
+        let targets = self.targets(&clients, run, &mut failures)?;
+        let ids: BTreeSet<u64> = targets.keys().copied().collect();
         {
             // If a lookup failed, keep what is already known to be tracked.
             let mut status = self.status.lock().unwrap();
-            if failures == 0 {
+            if failures == problems.len() {
                 status.tracked.clear();
             }
             status.tracked.extend(&ids);
         }
         let pending: Vec<u64> = ids.difference(&self.done).copied().collect();
         for id in &pending {
-            let failed = self.collect_repo(&client, run, *id)?;
+            let failed = self.collect_repo(&clients, &targets[id], run, *id)?;
             if failed {
                 failures += 1;
             } else {
@@ -118,14 +122,14 @@ impl Collector {
             }
             let summary = summary(&self.store, *id);
             let mut status = self.status.lock().unwrap();
-            status.limits = client.limits();
+            status.limits = clients.limits();
             status.repos.insert(*id, summary);
         }
         if !pending.is_empty() || failures > 0 {
             let detail = format!(
                 "collected={} failed={failures} requests={} seconds={}",
                 pending.len(),
-                client.requests(),
+                clients.requests(),
                 now() - started
             );
             println!("run {run}: {detail}");
@@ -142,9 +146,16 @@ impl Collector {
         self.store.log(run, "fail", id, &format!("{what}: {why}"))
     }
 
-    fn targets(&self, c: &Client, run: Day, failures: &mut usize) -> io::Result<BTreeSet<u64>> {
-        let mut ids = BTreeSet::new();
+    /// The repositories to collect, each with the entry that names its owner.
+    fn targets(
+        &self,
+        clients: &Clients,
+        run: Day,
+        failures: &mut usize,
+    ) -> io::Result<BTreeMap<u64, String>> {
+        let mut ids = BTreeMap::new();
         for (pattern, known) in self.store.tracked()? {
+            let c = clients.of(&pattern);
             let found = match (known, pattern.strip_suffix("/*")) {
                 (Some(id), _) => Ok(vec![id]),
                 (None, Some(owner)) => c.repos_of(owner),
@@ -155,7 +166,7 @@ impl Collector {
                     if known.is_none() && !pattern.ends_with("/*") {
                         self.store.resolve(&pattern, found[0])?;
                     }
-                    ids.extend(found);
+                    ids.extend(found.into_iter().map(|id| (id, pattern.clone())));
                 }
                 Err(e) => {
                     *failures += 1;
@@ -168,20 +179,22 @@ impl Collector {
 
     /// Returns whether anything failed. A failure of one part does not keep
     /// the others from being recorded. Storage errors end the run.
-    fn collect_repo(&self, c: &Client, run: Day, id: u64) -> io::Result<bool> {
+    fn collect_repo(&self, clients: &Clients, entry: &str, run: Day, id: u64) -> io::Result<bool> {
         let mut failed = false;
         let mut note = |what: &str, e: &Error| {
             failed = true;
             self.fail(run, Some(id), what, &e.to_string())
         };
 
-        let repo = match c.repo(id) {
+        let repo = match clients.of(entry).repo(id) {
             Ok(repo) => repo,
             Err(e) => {
                 note("repository", &e)?;
                 return Ok(true);
             }
         };
+        // It may have moved to another owner since it was added.
+        let c = clients.of(&repo.full_name);
         let totals = match c.stars_and_totals(id, &repo.full_name) {
             Ok((counts, totals)) => {
                 match self.store.add_stars(id, run, now(), &counts) {
@@ -252,11 +265,16 @@ impl Collector {
             && repo.permissions.as_ref().is_some_and(|p| p.admin)
             && let Err(e) = self.collect_traffic(c, run, id)?
         {
+            let owner = repo.full_name.split('/').next().unwrap_or_default();
             let hint = match e.status {
-                Some(403) => "traffic (the token needs \"Administration: read\")",
-                _ => "traffic",
+                Some(403) => {
+                    format!(
+                        "traffic (needs a token owned by {owner} with \"Administration: read\")"
+                    )
+                }
+                _ => "traffic".into(),
             };
-            note(hint, &e)?;
+            note(&hint, &e)?;
         }
 
         // Without the GraphQL totals the record is left out, and retried.

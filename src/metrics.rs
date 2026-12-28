@@ -53,7 +53,7 @@ pub fn render(status: &Status) -> String {
     );
     gauge(
         "github_token_expiry_timestamp_seconds",
-        "When the GitHub token expires. Absent if it does not.",
+        "When the first GitHub token expires. Absent if none does.",
         status.limits.token_expires,
     );
     out

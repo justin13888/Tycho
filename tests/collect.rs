@@ -283,6 +283,46 @@ fn traffic_needs_permission_and_keeps_finished_days_only() {
 }
 
 #[test]
+fn an_owner_with_its_own_token_gets_only_that_one() {
+    let mut s = setup();
+    s.github.add(8, "Org/x", "2026-12-01", &[]);
+    s.github.add(9, "org/y", "2026-12-01", &[]);
+    for id in 7..=9 {
+        s.github.repo(id, |r| r.admin = true);
+    }
+    s.store.track("Org/x").unwrap();
+    s.store.track("org/*").unwrap();
+    // Like GitHub: traffic only with a token of the repository's owner.
+    s.github.fault(|path, world| {
+        let owned_by_org = [
+            "/repositories/8",
+            "/repositories/9",
+            "/repos/Org",
+            "/users/org",
+        ]
+        .iter()
+        .any(|p| path.starts_with(p));
+        let right = if owned_by_org { "org-token" } else { "test" };
+        let denied = json!({"message": "Resource not accessible by personal access token"});
+        (path != "/graphql" && world.token != right).then(|| answer(403, None, &denied))
+    });
+    let file = s.dir.path().join("org-token");
+    let files = &mut s.collector.github.owner_token_files;
+    files.insert("org".into(), file.clone());
+
+    // A missing file is reported and does not stop the others.
+    assert!(s.run("2026-12-23") > 0);
+    assert!(s.failures()[0].contains("token: org: cannot read"));
+    assert_eq!(s.store.traffic(7).unwrap().len(), 26);
+
+    std::fs::write(&file, "org-token\n").unwrap();
+    assert_eq!(s.run("2026-12-24"), 0);
+    for id in 7..=9 {
+        assert_eq!(s.store.traffic(id).unwrap().len(), 26, "{id}");
+    }
+}
+
+#[test]
 fn download_counts_refresh_weekly_and_new_releases_at_once() {
     let mut s = setup();
     for (n, date) in ["2026-12-23", "2026-12-24", "2026-12-29", "2026-12-30"]

@@ -39,7 +39,7 @@ supports the FAPI 2.0 Security Profile with `private_key_jwt` and DPoP.
    JWKS:
 
    ```sh
-   podman run --rm --user 0 -v "$PWD:/out:Z" ghcr.io/justin13888/tycho:0.1.0-rc.1 keygen /out/oidc-key.pem
+   podman run --rm --user 0 -v "$PWD:/out:Z" ghcr.io/justin13888/tycho:0.1.0-rc.2 keygen /out/oidc-key.pem
    ```
 
 3. **Register a client** with your OpenID Connect server:
@@ -72,7 +72,7 @@ If you do not know your subject ID, sign in once: the refusal names it.
 ```sh
 mkdir data
 podman run -d --name tycho --user 0 -v ./data:/data:Z -p 127.0.0.1:8080:8080 \
-  -e TYCHO_AUTH=none -e TYCHO_GITHUB_TOKEN ghcr.io/justin13888/tycho:0.1.0-rc.1
+  -e TYCHO_AUTH=none -e TYCHO_GITHUB_TOKEN ghcr.io/justin13888/tycho:0.1.0-rc.2
 ```
 
 `TYCHO_AUTH=none` gives everyone who can connect full access, so keep it on
@@ -89,8 +89,14 @@ owned by your account:
   not want to grant it, set `TYCHO_TRAFFIC=off`; otherwise each of your own
   repositories is reported as failing.
 
-Other people's public repositories need no extra permission. The token cannot
-change anything. Tycho warns 30 days before it expires. To replace it, update the
+A fine-grained token covers one user or organisation. For the traffic of an
+organisation you administer, create another token with the organisation as its
+resource owner and the same permissions, and name its file:
+`TYCHO_GITHUB_OWNER_TOKEN_FILES=my-org=/secrets/github-token-my-org`. Tycho uses it
+for that owner's repositories and the main token for all others.
+
+Other people's public repositories need no extra permission. These tokens cannot
+change anything. Tycho warns 30 days before the first of them expires. To replace it, update the
 Kubernetes secret; no restart is needed.
 
 ## Choosing repositories
@@ -150,6 +156,7 @@ awk -F'\t' '!/^#/ { n = split($4, item, " "); lost = 0
 | Variable | Default | Meaning |
 |---|---|---|
 | `TYCHO_GITHUB_TOKEN_FILE` or `TYCHO_GITHUB_TOKEN` | | GitHub token; the file is read again for every collection |
+| `TYCHO_GITHUB_OWNER_TOKEN_FILES` | | Token files for single owners: `owner=/path`, separated by commas; also read again for every collection |
 | `TYCHO_PUBLIC_URL` | | Where browsers reach Tycho, such as `https://tycho.example.com` |
 | `TYCHO_OIDC_ISSUER` | | Issuer, exactly as the server spells it |
 | `TYCHO_OIDC_CLIENT_ID` | | Client ID |

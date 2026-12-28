@@ -29,6 +29,8 @@ pub struct World {
     /// Called before each answer; may change the world or replace the answer.
     pub fault: Option<Fault>,
     pub requests: Vec<String>,
+    /// The token of the request being answered.
+    pub token: String,
 }
 
 type FaultFn = Box<dyn FnMut(&str, &mut World) -> Option<Response<Body>> + Send>;
@@ -89,12 +91,18 @@ fn history(r: &FakeRepo, today: Day, page: i32) -> Response<Body> {
 
 async fn handle(State(world): State<Arc<Mutex<World>>>, request: Request) -> Response<Body> {
     let uri = request.uri().clone();
+    let token = request
+        .headers()
+        .get("authorization")
+        .map_or("", |v| v.to_str().unwrap().strip_prefix("Bearer ").unwrap());
+    let token = token.to_string();
     let bytes = axum::body::to_bytes(request.into_body(), 1 << 20)
         .await
         .unwrap();
     let mut world = world.lock().unwrap();
     let path = uri.path().to_string();
     world.requests.push(uri.to_string());
+    world.token = token;
     if let Some(mut fault) = world.fault.take() {
         let replaced = (fault.0)(&path, &mut world);
         world.fault = Some(fault);
@@ -243,6 +251,7 @@ impl FakeGithub {
             base: self.url.clone(),
             token: Some("test".into()),
             token_file: None,
+            owner_token_files: BTreeMap::new(),
             unit: Duration::ZERO,
             traffic: true,
         }

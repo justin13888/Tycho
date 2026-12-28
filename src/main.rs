@@ -53,7 +53,7 @@ fn serve() -> Result {
     let (store, _lock) = Store::open_writer(data_dir())?;
     let status = Arc::new(Mutex::new(initial_status(&store)));
     let (wake, woken) = std::sync::mpsc::sync_channel(1);
-    let collector = Collector::new(store.clone(), Github::from_env(), status.clone());
+    let collector = Collector::new(store.clone(), Github::from_env()?, status.clone());
     let collecting = std::thread::Builder::new()
         .name("collector".into())
         .spawn(move || collector.schedule(&woken))?;
@@ -111,7 +111,8 @@ fn keygen(file: &str) -> Result {
 fn collect() -> Result {
     let (store, _lock) = Store::open_writer(data_dir())?;
     let status = Arc::new(Mutex::new(initial_status(&store)));
-    let failures = Collector::new(store, Github::from_env(), status).collect(Day::run_of(now()))?;
+    let failures =
+        Collector::new(store, Github::from_env()?, status).collect(Day::run_of(now()))?;
     Ok(if failures == 0 {
         ExitCode::SUCCESS
     } else {

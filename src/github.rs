@@ -4,6 +4,7 @@ use crate::date::{DAY_SECS, Day, now, parse_time};
 use crate::store::Counts;
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
+use std::collections::BTreeMap;
 use std::fmt;
 use std::io::{BufReader, Read};
 use std::sync::Mutex;
@@ -145,6 +146,49 @@ pub struct Client {
     requests: AtomicU64,
     /// One second in production; tests use zero.
     unit: Duration,
+}
+
+/// One client per token: the main one, and those for single owners.
+pub struct Clients {
+    main: Client,
+    owners: BTreeMap<String, Client>,
+}
+
+impl Clients {
+    pub fn new(main: Client) -> Clients {
+        Clients {
+            main,
+            owners: BTreeMap::new(),
+        }
+    }
+
+    pub fn add(&mut self, owner: &str, client: Client) {
+        self.owners.insert(owner.to_lowercase(), client);
+    }
+
+    /// The client for `owner/name` or `owner/*`.
+    pub fn of(&self, name: &str) -> &Client {
+        let owner = name.split('/').next().unwrap_or_default().to_lowercase();
+        self.owners.get(&owner).unwrap_or(&self.main)
+    }
+
+    /// The tightest allowance and the first expiry of all tokens.
+    pub fn limits(&self) -> Limits {
+        let all = || std::iter::once(&self.main).chain(self.owners.values());
+        let tightest = all()
+            .map(Client::limits)
+            .filter(|l| l.remaining.is_some())
+            .min_by_key(|l| l.remaining)
+            .unwrap_or_default();
+        Limits {
+            token_expires: all().filter_map(|c| c.limits().token_expires).min(),
+            ..tightest
+        }
+    }
+
+    pub fn requests(&self) -> u64 {
+        self.main.requests() + self.owners.values().map(Client::requests).sum::<u64>()
+    }
 }
 
 fn header(response: &Response<Body>, name: &str) -> Option<String> {
@@ -452,7 +496,7 @@ impl Client {
 
     /// `kind` is `views` or `clones`.
     pub fn traffic(&self, id: u64, kind: &str) -> Result<Vec<TrafficDay>> {
-        let mut answer: std::collections::BTreeMap<String, serde_json::Value> =
+        let mut answer: BTreeMap<String, serde_json::Value> =
             self.get(&format!("/repositories/{id}/traffic/{kind}"))?;
         serde_json::from_value(answer.remove(kind).unwrap_or_default())
             .map_err(|e| error(format!("unexpected answer from GitHub: {e}")))
