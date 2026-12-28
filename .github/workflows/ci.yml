@@ -52,3 +52,18 @@ jobs:
           install_args: rust
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - run: mise run test
+
+  image:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: jdx/mise-action@a5ec3d509d64a7ab52a24d42140b1d69468bb72d # v5.7.1
+        with:
+          install_args: kustomize kubeconform
+      - run: mise run manifests
+      - run: docker build -f Containerfile -t tycho .
+      - name: Start it
+        run: |
+          docker run -d --name tycho --memory 32m --read-only --tmpfs /data:uid=65532 \
+            -e TYCHO_AUTH=none -p 9090:9090 tycho
+          curl --retry 10 --retry-all-errors --retry-delay 1 -fsS localhost:9090/healthz
