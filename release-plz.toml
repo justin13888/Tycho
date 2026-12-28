@@ -1,0 +1,16 @@
+# Every push to master opens or refreshes one release pull request with the next
+# version and changelog. Merging it pushes the `v*` tag, which starts release.yml.
+
+[workspace]
+# Nothing goes to crates.io: the newest `v*` tag is the latest release.
+publish = false
+git_only = true
+# Only merging a release pull request releases.
+release_always = false
+semver_check = false
+dependencies_update = false
+git_tag_name = "v{{ version }}"
+# Marks versions such as 1.0.0-rc.1 as pre-releases.
+git_release_type = "auto"
+pr_name = "chore(release): v{{ version }}"
+pr_labels = ["release"]

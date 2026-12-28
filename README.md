@@ -39,7 +39,7 @@ supports the FAPI 2.0 Security Profile with `private_key_jwt` and DPoP.
    JWKS:
 
    ```sh
-   podman run --rm --user 0 -v "$PWD:/out:Z" ghcr.io/justin13888/tycho:0.1.0 keygen /out/oidc-key.pem
+   podman run --rm --user 0 -v "$PWD:/out:Z" ghcr.io/justin13888/tycho:0.1.0-rc.1 keygen /out/oidc-key.pem
    ```
 
 3. **Register a client** with your OpenID Connect server:
@@ -72,7 +72,7 @@ If you do not know your subject ID, sign in once: the refusal names it.
 ```sh
 mkdir data
 podman run -d --name tycho --user 0 -v ./data:/data:Z -p 127.0.0.1:8080:8080 \
-  -e TYCHO_AUTH=none -e TYCHO_GITHUB_TOKEN ghcr.io/justin13888/tycho:0.1.0
+  -e TYCHO_AUTH=none -e TYCHO_GITHUB_TOKEN ghcr.io/justin13888/tycho:0.1.0-rc.1
 ```
 
 `TYCHO_AUTH=none` gives everyone who can connect full access, so keep it on
@@ -171,5 +171,6 @@ cargo run --example simulate -- data 6 200   # invented data to look at
 ```
 
 Commit messages must follow [Conventional Commits](https://www.conventionalcommits.org).
-A local hook refuses others, and CI checks them again after a push. A `v*` tag
-that matches the version in `Cargo.toml` publishes the image.
+A local hook refuses others, and CI checks them again after a push. Every
+push to `master` refreshes a release pull request; merging it tags the version
+and publishes the image.

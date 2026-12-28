@@ -1,0 +1,40 @@
+# Uses the GitHub App tycho-release: pull requests and tags made with
+# GITHUB_TOKEN would start neither CI nor release.yml.
+name: release-plz
+on:
+  push:
+    branches: [master]
+
+permissions: {}
+
+concurrency:
+  group: release-plz
+  cancel-in-progress: false
+
+jobs:
+  release-plz:
+    if: github.repository_owner == 'justin13888'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        id: app
+        with:
+          client-id: ${{ vars.RELEASE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          token: ${{ steps.app.outputs.token }}
+      - uses: jdx/mise-action@a5ec3d509d64a7ab52a24d42140b1d69468bb72d # v5.7.1
+        with:
+          install_args: rust release-plz
+      - name: Tag the release, if its pull request was just merged
+        env:
+          GIT_TOKEN: ${{ steps.app.outputs.token }}
+        run: release-plz release
+      - name: Open or refresh the release pull request
+        env:
+          GIT_TOKEN: ${{ steps.app.outputs.token }}
+        run: release-plz release-pr

@@ -5,6 +5,7 @@ pkl = "0.33.2"
 kustomize = "5.8.3"
 kubeconform = "0.8.0"
 actionlint = "1.7.12"
+release-plz = "0.3.158"
 
 [tasks.setup]
 description = "Install the git hooks (run once after cloning)"

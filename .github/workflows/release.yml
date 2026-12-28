@@ -47,5 +47,8 @@ jobs:
       - name: Join both architectures under one tag
         run: |
           version="${GITHUB_REF_NAME#v}"
-          docker buildx imagetools create -t "$IMAGE:$version" -t "$IMAGE:latest" \
+          tags=(-t "$IMAGE:$version")
+          # Pre-releases do not move `latest`.
+          [[ "$version" == *-* ]] || tags+=(-t "$IMAGE:latest")
+          docker buildx imagetools create "${tags[@]}" \
             "$IMAGE:$version-amd64" "$IMAGE:$version-arm64"
